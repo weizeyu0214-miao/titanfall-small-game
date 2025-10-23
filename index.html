@@ -1,0 +1,108 @@
+
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>泰坦练习场 - 第一人称射击</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    html,body{height:100%;margin:0;background:#000;overflow:hidden;font-family:-apple-system,Segoe UI,Roboto}
+    #hud{position:fixed;left:16px;top:16px;color:#fff;z-index:10}
+    #cross{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:4px;height:4px;background:#fff;border-radius:2px;z-index:10}
+    #panel{position:fixed;right:16px;bottom:16px;color:#fff;z-index:10;background:rgba(0,0,0,0.4);padding:10px;border-radius:8px}
+    #overlay{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;z-index:20}
+    button{padding:8px 16px;border:0;border-radius:6px;background:#1677ff;color:#fff;cursor:pointer;margin:4px}
+  </style>
+</head>
+<body>
+<div id="overlay">
+  <h1>泰坦练习场</h1>
+  <p>WASD 移动 · 鼠标瞄准 · 点击射击 · R 重新装弹 · Esc 退出锁定</p>
+  <div>
+    <button id="startBtn">开始游戏</button>
+    <button id="reloadBtn">重新装弹</button>
+  </div>
+</div>
+<div id="hud">
+  <div id="weapon">武器：突击步枪</div>
+  <div id="ammo">弹药：30</div>
+  <div id="score">分数：0</div>
+</div>
+<div id="cross"></div>
+<div id="panel">
+  <div>灵敏度 <input id="sens" type="range" min="0.001" max="0.01" step="0.0005" value="0.0025"></div>
+  <div style="margin-top:8px">
+    <button id="switch1">突击步枪</button>
+    <button id="switch2">霰弹枪</button>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.164.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.164.0/examples/js/controls/PointerLockControls.js"></script>
+<script>
+let scene,camera,renderer,controls;
+let targets=[],ammo=30,score=0,weaponIndex=0;
+const ammoText=document.getElementById('ammo');
+const scoreText=document.getElementById('score');
+const weaponText=document.getElementById('weapon');
+
+function init(){
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x87ceeb);
+  camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.1,1000);
+  camera.position.set(0,1.6,5);
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(innerWidth,innerHeight);
+  document.body.appendChild(renderer.domElement);
+  const hemi=new THREE.HemisphereLight(0xffffff,0x444444,0.8);
+  scene.add(hemi);
+  const dir=new THREE.DirectionalLight(0xffffff,0.8);
+  dir.position.set(-5,10,-5);
+  scene.add(dir);
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshStandardMaterial({color:0x333333}));
+  floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+  const boxGeo=new THREE.BoxGeometry(1.5,2,1.5);
+  const boxMat=new THREE.MeshStandardMaterial({color:0x666666});
+  for(let i=0;i<8;i++){let b=new THREE.Mesh(boxGeo,boxMat);b.position.set((Math.random()-0.5)*40,1,(Math.random()-0.5)*40-10);scene.add(b);}
+  const tGeo=new THREE.CylinderGeometry(0.4,0.4,2,16);
+  for(let i=0;i<10;i++){let t=new THREE.Mesh(tGeo,new THREE.MeshStandardMaterial({color:0xff4444}));t.position.set((i%5)*4-8,1,-10-Math.floor(i/5)*6);t.userData={hp:100,alive:true};scene.add(t);targets.push(t);}
+  const gun=new THREE.Mesh(new THREE.BoxGeometry(0.6,0.2,1.2),new THREE.MeshStandardMaterial({color:0x111111}));
+  gun.position.set(0.5,0.6,-0.8);camera.add(gun);scene.add(camera);
+  controls=new THREE.PointerLockControls(camera,renderer.domElement);
+  scene.add(controls.getObject());
+  const move={f:0,b:0,l:0,r:0};const vel=new THREE.Vector3();const spd=10;
+  document.addEventListener('keydown',e=>{if(e.code==='KeyW')move.f=1;if(e.code==='KeyS')move.b=1;if(e.code==='KeyA')move.l=1;if(e.code==='KeyD')move.r=1;if(e.code==='KeyR')reload();});
+  document.addEventListener('keyup',e=>{if(e.code==='KeyW')move.f=0;if(e.code==='KeyS')move.b=0;if(e.code==='KeyA')move.l=0;if(e.code==='KeyD')move.r=0;});
+  renderer.domElement.addEventListener('click',()=>{if(!controls.isLocked)controls.lock();else shoot();});
+  controls.addEventListener('lock',()=>{document.getElementById('overlay').style.display='none';});
+  controls.addEventListener('unlock',()=>{document.getElementById('overlay').style.display='flex';});
+  window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+  let prev=performance.now();
+  function animate(){requestAnimationFrame(animate);let now=performance.now(),dt=(now-prev)/1000;prev=now;
+    vel.x-=vel.x*10*dt;vel.z-=vel.z*10*dt;
+    if(move.f)vel.z-=spd*dt;if(move.b)vel.z+=spd*dt;if(move.l)vel.x-=spd*dt;if(move.r)vel.x+=spd*dt;
+    controls.moveRight(-vel.x*dt);controls.moveForward(-vel.z*dt);
+    targets.forEach(t=>t.rotation.y+=0.2*dt);
+    renderer.render(scene,camera);}
+  animate();
+}
+function shoot(){
+  if(ammo<=0)return;ammo--;ammoText.textContent='弹药：'+ammo;
+  const dir=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
+  const ray=new THREE.Raycaster(camera.getWorldPosition(new THREE.Vector3()),dir,0,100);
+  const hits=ray.intersectObjects(targets,false);
+  if(hits.length>0){const h=hits[0].object;if(h.userData.alive){h.userData.hp-=(weaponIndex===0?50:35);h.material.color.setHex(0xffff00);
+    if(h.userData.hp<=0){h.userData.alive=false;score+=100;scoreText.textContent='分数：'+score;h.material.color.setHex(0x888888);
+      setTimeout(()=>{h.userData.hp=100;h.userData.alive=true;h.material.color.setHex(0xff4444);h.position.x=(Math.random()-0.5)*20;h.position.z=-10-Math.random()*30;},1500);}}}
+}
+function reload(){ammo=(weaponIndex===0?30:6);ammoText.textContent='弹药：'+ammo;}
+document.getElementById('startBtn').onclick=()=>{document.getElementById('overlay').style.display='none';controls.lock();};
+document.getElementById('reloadBtn').onclick=()=>reload();
+document.getElementById('switch1').onclick=()=>{weaponIndex=0;weaponText.textContent='武器：突击步枪';reload();};
+document.getElementById('switch2').onclick=()=>{weaponIndex=1;weaponText.textContent='武器：霰弹枪';reload();};
+document.getElementById('sens').addEventListener('input',e=>{const v=parseFloat(e.target.value);if(window._mh)document.removeEventListener('mousemove',window._mh);
+  window._mh=(ev)=>{if(!controls.isLocked)return;const mx=ev.movementX||0,my=ev.movementY||0;camera.rotation.y-=mx*v;camera.rotation.x-=my*v;camera.rotation.x=Math.max(-Math.PI/2,Math.min(Math.PI/2,camera.rotation.x));};
+  document.addEventListener('mousemove',window._mh);});
+init();document.getElementById('sens').dispatchEvent(new Event('input'));
+</script>
+</body>
+</html>
